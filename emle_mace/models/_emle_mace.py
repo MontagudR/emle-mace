@@ -164,9 +164,14 @@ class EnergyEMLEMACE(torch.nn.Module):
         # Bounds are [dataset_min - margin, dataset_max + margin] per element, so
         # the heads are bounded BY CONSTRUCTION and a runaway is impossible.
         # Mapping (per atom, with lo/hi gathered from node_attrs):
-        #     x = lo + (hi-lo) * sigmoid(4*(x_raw - mid)/(hi-lo)),  mid=(lo+hi)/2
-        # which has UNIT GRADIENT at the midpoint, so in-range behaviour matches
-        # the uncapped head and saturation is smooth (C-infinity) at the bounds.
+        #     x = lo + (hi-lo) * sigmoid(4*x_raw/(hi-lo))
+        # The raw head output is NOT offset by the physical midpoint: raw=0 maps
+        # to the middle of the band with UNIT GRADIENT there, so the head learns
+        # a DEVIATION from the middle, in-range behaviour matches the uncapped
+        # head, and saturation is smooth (C-infinity) at the bounds, which are
+        # asymptotes rather than hard stops. (Subtracting mid instead pins s and
+        # q_core at their lower bound at init with a vanishing gradient -- see
+        # the note in forward(); do not "restore" it.)
         # Applied to the raw head outputs BEFORE the total-charge correction; the
         # correction subtracts a per-molecule constant built from capped values,
         # so the composition stays bounded.
