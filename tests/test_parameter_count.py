@@ -45,7 +45,7 @@ def _count_params(model: torch.nn.Module) -> int:
 
 def test_parameter_count_overhead():
     """EnergyEMLEMACE should add a bounded parameter overhead vs. plain MACE."""
-    emle_model = EnergyEMLEMACE(**_common_kwargs())
+    emle_model = EnergyEMLEMACE(**_common_kwargs(), max_static_L=2)
     mace_model = MACE(**_common_kwargs())
 
     n_emle = _count_params(emle_model)

@@ -41,6 +41,7 @@ def _make_model():
         atomic_numbers=TABLE.zs,
         correlation=3,
         gate=torch.nn.functional.silu,
+        max_static_L=2,
     )
 
 

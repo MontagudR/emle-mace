@@ -52,6 +52,7 @@ def _make_model(use_flexible_alpha: bool):
         correlation=3,
         gate=torch.nn.functional.silu,
         use_flexible_alpha=use_flexible_alpha,
+        max_static_L=1,
     )
 
 
@@ -141,8 +142,7 @@ def test_k_alpha_unity_recovers_fixed_alpha():
     """With k_alpha forced to 1 the Thole molecular alpha equals the fixed path.
 
     The fixed path is emulated by removing k_alpha from the prediction dict, in
-    which case compute_molecular_polarizabilities uses alpha_v_ratios alone --
-    exactly what the pre-flexible code did.
+    which case compute_molecular_polarizabilities uses alpha_v_ratios alone.
     """
     model = _make_model(use_flexible_alpha=True)
     batch = _make_batch(n_configs=2)
