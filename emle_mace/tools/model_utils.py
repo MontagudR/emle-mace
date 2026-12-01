@@ -8,6 +8,7 @@ EnergyEMLEMACE.  For all other model types the call is forwarded to mace.
 import ast
 import logging
 
+import torch
 from e3nn import o3
 
 from mace import modules as mace_modules
@@ -218,12 +219,22 @@ def extract_config_emle_mace_model(model):
         "use_flexible_alpha": getattr(model, "use_flexible_alpha", False),
         "k_alpha_cap_lo": getattr(model, "k_alpha_cap_lo", 0.0),
         "k_alpha_cap_hi": getattr(model, "k_alpha_cap_hi", 0.0),
-        "use_property_caps": bool(
-            getattr(model, "use_q_cap", False)
-            or getattr(model, "use_q_core_cap", False)
-            or getattr(model, "use_s_cap", False)
-            or getattr(model, "use_property_caps", False)
-        ),
+        **{
+            name: (
+                getattr(model, name).tolist()
+                if getattr(model, name, torch.zeros(0)).numel() > 0
+                else None
+            )
+            for name in (
+                "q_cap_lo",
+                "q_cap_hi",
+                "q_core_cap_lo",
+                "q_core_cap_hi",
+                "s_cap_lo",
+                "s_cap_hi",
+                "q_core_fixed",
+            )
+        },
         "use_embedding_readout": hasattr(model, "embedding_readout"),
         "cueq_config": getattr(model, "cueq_config", None),
         "atomic_energies": model.atomic_energies_fn.atomic_energies.cpu().numpy(),
