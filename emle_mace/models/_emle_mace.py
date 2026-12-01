@@ -165,13 +165,10 @@ class EnergyEMLEMACE(torch.nn.Module):
         # the heads are bounded BY CONSTRUCTION and a runaway is impossible.
         # Mapping (per atom, with lo/hi gathered from node_attrs):
         #     x = lo + (hi-lo) * sigmoid(4*x_raw/(hi-lo))
-        # The raw head output is NOT offset by the physical midpoint: raw=0 maps
-        # to the middle of the band with UNIT GRADIENT there, so the head learns
-        # a DEVIATION from the middle, in-range behaviour matches the uncapped
-        # head, and saturation is smooth (C-infinity) at the bounds, which are
-        # asymptotes rather than hard stops. (Subtracting mid instead pins s and
-        # q_core at their lower bound at init with a vanishing gradient -- see
-        # the note in forward(); do not "restore" it.)
+        # raw=0 maps to the middle of the band with unit gradient there, so the
+        # head learns a deviation from the middle, in-range behaviour matches the
+        # uncapped head, and saturation is smooth (C-infinity) at the bounds,
+        # which are asymptotes rather than hard stops.
         # Applied to the raw head outputs BEFORE the total-charge correction; the
         # correction subtracts a per-molecule constant built from capped values,
         # so the composition stays bounded.
@@ -608,12 +605,6 @@ class EnergyEMLEMACE(torch.nn.Module):
 
         # Physical per-element caps on the property heads (see __init__); each
         # property's cap is applied independently, iff its lo/hi were provided.
-        # NOTE: the raw head output is ~0 for an untrained model, so the
-        # sigmoid argument must NOT subtract the physical midpoint -- doing so
-        # pins s (mid~0.39) and q_core (mid~6.4) at their lower bound with a
-        # vanishing gradient, and they never learn. Mapping raw=0 -> midpoint
-        # (unit gradient there) makes the head predict a DEVIATION from the
-        # middle of the allowed band, which trains normally.
         na = data["node_attrs"]
         if self.use_s_cap:
             _lo = na @ self.s_cap_lo
