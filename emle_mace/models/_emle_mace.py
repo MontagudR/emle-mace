@@ -24,7 +24,7 @@ from mace.modules.blocks import (
 )
 from mace.modules.embeddings import GenericJointEmbedding
 from mace.modules.radial import ZBLBasis
-from mace.tools.scatter import scatter_mean, scatter_sum
+from mace.tools.scatter import scatter_sum
 from mace.modules.utils import (
     get_atomic_virials_stresses,
     get_edge_vectors_and_lengths,
@@ -624,9 +624,12 @@ class EnergyEMLEMACE(torch.nn.Module):
 
         # Correct total charge per graph to match the target total charge
         num_atoms = (data["ptr"][1:] - data["ptr"][:-1]).to(charges)
-        total_charge_excess = scatter_mean(
-            src=charges, index=data["batch"], dim=0, dim_size=num_graphs
-        ) - (data["total_charge"] / num_atoms)
+        # scatter_sum / num_atoms rather than scatter_mean, which syncs with the
+        # host and so can't be captured in a CUDA graph.
+        total_charge_excess = (
+            scatter_sum(src=charges, index=data["batch"], dim=0, dim_size=num_graphs)
+            - data["total_charge"]
+        ) / num_atoms
         charges = charges - total_charge_excess[data["batch"]]
 
         # Static multipoles above max_static_L have no heads -> None in the output.
