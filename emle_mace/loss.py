@@ -95,10 +95,12 @@ def mean_squared_error_valence_widths(
     configs_valence_widths_weight = torch.repeat_interleave(
         ref.valence_widths_weight, ref.ptr[1:] - ref.ptr[:-1]
     ).unsqueeze(-1)
+    # An empty reference valence shell (q_val >= -0.01 e, e.g. Mg2+) has no defined width.
+    defined = (ref["charges"] - ref["core_charges"]) < -0.01
     raw_loss = (
         configs_weight
         * configs_valence_widths_weight
-        * torch.square(ref["valence_widths"] - pred["valence_widths"])
+        * (defined * torch.square(ref["valence_widths"] - pred["valence_widths"])).unsqueeze(-1)
     )
     return _reduce_loss(raw_loss, ddp)
 
@@ -115,7 +117,7 @@ def mean_squared_error_core_charges(
     raw_loss = (
         configs_weight
         * configs_core_charges_weight
-        * torch.square(ref["core_charges"] - pred["core_charges"])
+        * torch.square(ref["core_charges"] - pred["core_charges"]).unsqueeze(-1)
     )
     return _reduce_loss(raw_loss, ddp)
 
@@ -132,7 +134,7 @@ def mean_squared_error_charges(
     raw_loss = (
         configs_weight
         * configs_charges_weight
-        * torch.square(ref["charges"] - pred["charges"])
+        * torch.square(ref["charges"] - pred["charges"]).unsqueeze(-1)
     )
     return _reduce_loss(raw_loss, ddp)
 
@@ -185,11 +187,14 @@ def mean_squared_error_emle_polarizability(
     alpha_ref = ref["polarizability"]
 
     valence_charges = pred["charges"] - pred["core_charges"]
+    # Atoms whose reference q_val is already above -0.5 (e.g. Mg2+) are exempt from that check.
+    checked = (ref["charges"] - ref["core_charges"]) < -0.5
 
     if (
         torch.min(pred["valence_widths"]) < 0.3
         or torch.max(pred["valence_widths"]) > 1
-        or torch.max(valence_charges) > -0.5
+        or torch.max(valence_charges) > 0
+        or (valence_charges[checked] > -0.5).any()
     ):
         alpha_pred = torch.zeros_like(alpha_ref)
     else:

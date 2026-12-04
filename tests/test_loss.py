@@ -137,3 +137,100 @@ def test_loss_repr():
     assert "energy_weight=2.000" in s
     assert "atomic_quadrupoles_weight=7.000" in s
     assert "polarizability_weight=20.000" in s
+
+
+def _make_mg_batch(mg_valence_width=0.5):
+    """Mg2+ (reference q_val = 0) next to a water (O q_val = -2.4, H q_val = -0.6)."""
+    cfg = data.Configuration(
+        atomic_numbers=np.array([12, 8, 1, 1]),
+        positions=np.array(
+            [[0.0, 0.0, 2.0], [0.0, 0.0, 0.0], [0.96, 0.0, 0.0], [0.0, 0.96, 0.0]]
+        ),
+        properties={
+            "energy": -10.0,
+            "forces": np.zeros((4, 3)),
+            "valence_widths": np.array([mg_valence_width, 0.55, 0.42, 0.42]),
+            "core_charges": np.array([1.8, 1.6, 1.0, 1.0]),
+            "charges": np.array([1.8, -0.8, 0.4, 0.4]),
+            "atomic_dipoles": np.zeros((4, 3)),
+            "atomic_quadrupoles": np.zeros((4, 6)),
+            "polarizability": np.eye(3) * 5.0,
+            "total_charge": 2.0,
+        },
+        property_weights={
+            "energy": 1.0, "forces": 1.0,
+            "valence_widths": 1.0, "core_charges": 1.0,
+            "charges": 1.0, "atomic_dipoles": 1.0,
+            "atomic_quadrupoles": 1.0, "polarizability": 1.0,
+        },
+    )
+    table = tools.AtomicNumberTable([1, 8, 12])
+    atom = data.AtomicData.from_config(cfg, z_table=table, cutoff=R_MAX)
+    return next(iter(torch_geometric.dataloader.DataLoader([atom], batch_size=1)))
+
+
+def test_polarizability_gate_ignores_empty_valence_shell():
+    """An atom with reference q_val ~ 0 (Mg2+) must not switch off the alpha loss."""
+    batch = _make_mg_batch()
+    pred = _make_pred(batch)
+    r, c = torch.triu_indices(3, 3)
+    loss_zero_alpha = torch.square(batch.polarizability[:, r, c]).mean()
+
+    assert mean_squared_error_emle_polarizability(batch, pred) != loss_zero_alpha
+
+    # The gate still fires for an atom whose reference q_val is physical (O here).
+    pred["charges"] = pred["charges"].clone()
+    pred["charges"][1] = pred["core_charges"][1]
+    assert mean_squared_error_emle_polarizability(batch, pred) == loss_zero_alpha
+
+    # A positive q_val fires the gate on any atom, exempt ones included (Mg here).
+    pred = _make_pred(batch)
+    pred["charges"] = pred["charges"].clone()
+    pred["charges"][0] = pred["core_charges"][0] + 0.1
+    assert mean_squared_error_emle_polarizability(batch, pred) == loss_zero_alpha
+
+
+def test_valence_width_loss_skips_empty_valence_shell():
+    """The reference s of an empty valence shell (Mg2+) is not a training target."""
+    batch = _make_mg_batch(mg_valence_width=5.0)
+    pred = _make_pred(batch)
+    pred["valence_widths"] = pred["valence_widths"].clone()
+    pred["valence_widths"][0] = 0.5
+    assert mean_squared_error_valence_widths(batch, pred) == 0.0
+
+    pred["valence_widths"][1] += 0.1  # O has a defined shell: its error counts
+    assert torch.isclose(mean_squared_error_valence_widths(batch, pred), torch.tensor(0.01 / 4))
+
+
+@pytest.mark.parametrize(
+    "loss_fn, key",
+    [
+        (mean_squared_error_valence_widths, "valence_widths"),
+        (mean_squared_error_core_charges, "core_charges"),
+        (mean_squared_error_charges, "charges"),
+    ],
+)
+def test_per_atom_loss_applies_config_weight_to_own_atoms(loss_fn, key):
+    """A frame with weight 0 contributes nothing, whatever its errors."""
+    atoms = [
+        data.AtomicData.from_config(
+            data.Configuration(
+                atomic_numbers=np.array([8, 1, 1]),
+                positions=np.array([[0.0, 0.0, 0.0], [0.96, 0.0, 0.0], [0.0, 0.96, 0.0]]),
+                properties={
+                    "valence_widths": np.array([0.55, 0.42, 0.42]),
+                    "core_charges": np.array([1.6, 1.0, 1.0]),
+                    "charges": np.array([-0.8, 0.4, 0.4]),
+                },
+                property_weights={key: 1.0},
+                weight=w,
+            ),
+            z_table=TABLE,
+            cutoff=R_MAX,
+        )
+        for w in (0.0, 1.0)
+    ]
+    batch = next(iter(torch_geometric.dataloader.DataLoader(atoms, batch_size=2)))
+    pred = {k: batch[k].clone() for k in ("valence_widths", "core_charges", "charges")}
+    pred[key][:3] += 1.0  # errors only in the weight-0 frame
+    assert loss_fn(batch, pred) == 0.0
