@@ -701,7 +701,7 @@ class EnergyEMLEMACE(torch.nn.Module):
             compute_stress=compute_stress,
             compute_hessian=compute_hessian,
             compute_edge_forces=compute_edge_forces,
-        )
+        )[:5]  # mace-torch >= 0.3.17 also returns the magnetic forces
 
         atomic_virials: Optional[torch.Tensor] = None
         atomic_stresses: Optional[torch.Tensor] = None

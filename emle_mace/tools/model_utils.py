@@ -261,13 +261,20 @@ def get_emle_params_options(args, model):
     """
     from mace.tools.scripts_utils import get_params_options
 
+    # mace-torch >= 0.3.17 rejects trainable parameters it has no group for.
+    emle = [model.a_Thole, model.elements_alpha_v_ratios] if hasattr(model, "a_Thole") else []
+    trainable = [p.requires_grad for p in emle]
+    for p in emle:
+        p.requires_grad_(False)
     param_options = get_params_options(args, model)
+    for p, t in zip(emle, trainable):
+        p.requires_grad_(t)
 
-    if hasattr(model, "a_Thole"):
+    if emle:
         param_options["params"].append(
             {
                 "name": "emle",
-                "params": [model.a_Thole, model.elements_alpha_v_ratios],
+                "params": emle,
                 "weight_decay": 0.0,
             }
         )

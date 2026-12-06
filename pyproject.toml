@@ -13,7 +13,7 @@ dependencies = [
     "torch>=1.12",
     "e3nn==0.4.4",
     "numpy",
-    "mace-torch",
+    "mace-torch==0.3.17",
 ]
 
 [project.optional-dependencies]
